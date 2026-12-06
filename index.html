@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sistema de Precios — Incantos C.A.</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: Arial, Helvetica, sans-serif; margin: 0; background: #f2f5fa; color: #152238; }
+  header { background: #1d4ed8; color: #fff; padding: 16px; }
+  header h1 { margin: 0 0 4px; font-size: 26px; }
+  header p { margin: 0; font-size: 16px; opacity: .92; }
+  main { max-width: 860px; margin: 0 auto; padding: 14px; }
+  .tasas { background: #fff; border: 1px solid #d9e1ee; border-radius: 10px; padding: 12px 14px; font-size: 18px; margin-bottom: 12px; }
+  .tasas b { color: #1d4ed8; }
+  #buscador { width: 100%; font-size: 20px; padding: 12px; border: 2px solid #1d4ed8; border-radius: 10px; margin-bottom: 14px; }
+  h2.marca { background: #c8d7f5; padding: 8px 12px; border-radius: 8px; font-size: 21px; margin: 18px 0 8px; }
+  table { width: 100%; border-collapse: collapse; background: #fff; font-size: 17px; }
+  th, td { border: 1px solid #d9e1ee; padding: 8px 10px; text-align: left; }
+  th { background: #e8edf5; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  .acciones { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0; }
+  button { font-size: 17px; padding: 12px 16px; border: none; border-radius: 10px; cursor: pointer; background: #1d4ed8; color: #fff; }
+  button.secundario { background: #5b6b82; }
+  button.whatsapp { background: #1faa55; }
+  button.peligro { background: #b42318; }
+  #panelAdmin { background: #fff; border: 2px solid #1d4ed8; border-radius: 10px; padding: 14px; margin-bottom: 14px; display: none; }
+  #panelAdmin input, #panelAdmin select { font-size: 17px; padding: 9px; margin: 4px 0 10px; width: 100%; border: 1px solid #b9c4d6; border-radius: 8px; }
+  #panelAdmin label { font-size: 15px; font-weight: bold; }
+  .fila-admin { display: flex; gap: 6px; }
+  .fila-admin button { padding: 6px 10px; font-size: 14px; }
+  #claveBox { background: #fff; border: 2px solid #b45309; border-radius: 10px; padding: 14px; margin-bottom: 14px; display: none; }
+  #claveBox input { font-size: 18px; padding: 10px; width: 100%; margin: 6px 0 10px; border: 1px solid #b9c4d6; border-radius: 8px; }
+  .aviso { font-size: 15px; color: #5b6b82; }
+  .error { color: #b42318; font-weight: bold; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Incantos C.A.</h1>
+  <p>Sistema de Precios — solo contado</p>
+</header>
+<main>
+  <div class="tasas" id="tasas">Cargando precios…</div>
+
+  <div id="claveBox">
+    <div id="clavePregunta"></div>
+    <input type="password" id="claveInput" placeholder="Tu clave de administradora" autocomplete="off">
+    <button id="claveBtn">Entrar</button>
+    <button class="secundario" id="claveCancelar">Cancelar</button>
+    <p class="error" id="claveError"></p>
+  </div>
+
+  <div id="panelAdmin">
+    <h3 style="margin-top:0">Modo administradora</h3>
+    <label>Tasa personalizada (solo la ves tú)</label>
+    <input type="number" id="tasaInput" step="any" min="0">
+    <button id="guardarTasa">Guardar tasa</button>
+    <button class="secundario" id="actualizarBcv">Actualizar tasa BCV ahora</button>
+    <hr>
+    <h4 style="margin:8px 0">Agregar teléfono</h4>
+    <label>Marca</label>
+    <input type="text" id="nuevaMarca" placeholder="Ej. HONOR">
+    <label>Modelo</label>
+    <input type="text" id="nuevoModelo" placeholder="Ej. Play 20A 64/4">
+    <label>Precio en divisa ($)</label>
+    <input type="number" id="nuevoPrecio" step="any" min="0">
+    <button id="agregarBtn">Agregar teléfono</button>
+    <p class="aviso">Para editar o eliminar, usa los botones de cada fila de la lista.</p>
+    <button class="secundario" id="salirAdmin">Salir del modo administradora</button>
+    <p class="error" id="adminError"></p>
+  </div>
+
+  <input type="text" id="buscador" placeholder="🔍 Buscar por marca o modelo…">
+
+  <div class="acciones">
+    <button id="btnAdmin">Administrador</button>
+    <button class="whatsapp" id="btnWhats">Enviar lista por WhatsApp (texto)</button>
+    <button class="secundario" id="btnPdf">Descargar el PDF</button>
+  </div>
+
+  <div id="lista"></div>
+  <p class="aviso" id="pie"></p>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+// ===== Configuración de Supabase (datos PÚBLICOS, seguros en la página) =====
+const SUPABASE_URL = "https://vjobnnbjvnswtdfrlkbb.supabase.co";
+const SUPABASE_KEY = "sb_publishable_301j7ua1G63HlsZMVqNI0w_tk6T8x0K";
+// ==========================================================================
+
+let telefonos = [];
+let config = null;
+let esAdmin = false;
+let claveAdmin = sessionStorage.getItem("claveAdmin") || "";
+
+const $ = id => document.getElementById(id);
+const fmt = v => v.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+async function supa(path, opciones = {}) {
+  const r = await fetch(SUPABASE_URL + "/rest/v1/" + path, {
+    ...opciones,
+    headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + SUPABASE_KEY, "Content-Type": "application/json", ...(opciones.headers || {}) }
+  });
+  if (!r.ok) throw new Error("Supabase respondió " + r.status);
+  return r.status === 204 ? null : r.json();
+}
+
+async function cargar() {
+  try {
+    telefonos = await supa("telefonos?select=*");
+    const cfg = await supa("configuracion?select=*&id=eq.1");
+    config = cfg[0];
+    if (claveAdmin) { esAdmin = true; }
+    pintar();
+    // Si la tasa BCV tiene más de 12 horas, se actualiza sola al abrir
+    const ultima = config.bcv_actualizada_en ? new Date(config.bcv_actualizada_en).getTime() : 0;
+    if (Date.now() - ultima > 12 * 60 * 60 * 1000 && !sessionStorage.getItem("bcvIntentado")) {
+      sessionStorage.setItem("bcvIntentado", "1");
+      fetch("/.netlify/functions/bcv", { method: "POST" })
+        .then(r => { if (r.ok) cargar(); })
+        .catch(() => {});
+    }
+  } catch (e) {
+    $("tasas").innerHTML = '<span class="error">No se pudieron cargar los precios. Revisa tu conexión.</span>';
+  }
+}
+
+function ordenados(lista) {
+  return [...lista].sort((a, b) =>
+    a.marca.localeCompare(b.marca, "es") || Number(a.precio_divisa) - Number(b.precio_divisa) || a.modelo.localeCompare(b.modelo, "es"));
+}
+
+function pintar() {
+  const tasaP = Number(config.tasa_personalizada);
+  const tasaB = Number(config.tasa_bcv);
+  let tasasHtml = "<b>Tasa BCV: " + fmt(tasaB) + "</b>";
+  if (esAdmin) tasasHtml += " &nbsp;|&nbsp; Tu tasa personalizada: <b>" + fmt(tasaP) + "</b>";
+  $("tasas").innerHTML = tasasHtml;
+  $("panelAdmin").style.display = esAdmin ? "block" : "none";
+  $("btnAdmin").style.display = esAdmin ? "none" : "inline-block";
+  if (esAdmin) $("tasaInput").value = tasaP;
+
+  const q = $("buscador").value.trim().toLowerCase();
+  const lista = ordenados(telefonos).filter(t => !q || (t.marca + " " + t.modelo).toLowerCase().includes(q));
+  let html = "", marca = null;
+  for (const t of lista) {
+    if (t.marca !== marca) {
+      if (marca !== null) html += "</tbody></table>";
+      marca = t.marca;
+      html += '<h2 class="marca">' + marca + '</h2><table><thead><tr><th>Teléfono</th><th class="num">Divisa ($)</th><th class="num">Bolívares</th><th class="num">A tasa BCV ($)</th>' + (esAdmin ? "<th></th>" : "") + '</tr></thead><tbody>';
+    }
+    const bs = Number(t.precio_divisa) * tasaP;
+    const bcv = tasaB ? bs / tasaB : 0;
+    html += "<tr><td>" + t.marca + " " + t.modelo + '</td><td class="num">' + fmt(Number(t.precio_divisa)) + '</td><td class="num">' + fmt(bs) + '</td><td class="num">' + fmt(bcv) + "</td>";
+    if (esAdmin) html += '<td><div class="fila-admin"><button onclick="editarTel(' + t.id + ')">Editar</button><button class="peligro" onclick="borrarTel(' + t.id + ')">Borrar</button></div></td>';
+    html += "</tr>";
+  }
+  if (marca !== null) html += "</tbody></table>";
+  if (!lista.length) html = '<p class="aviso">No se encontraron teléfonos.</p>';
+  $("lista").innerHTML = html;
+  $("pie").textContent = telefonos.length + " teléfonos · Incantos C.A., Carrera 22 entre calle 25 y 26";
+}
+
+async function llamarAdmin(datos) {
+  const r = await fetch("/.netlify/functions/admin", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ clave: claveAdmin, ...datos })
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "Error del servidor");
+  return j;
+}
+
+$("buscador").addEventListener("input", pintar);
+
+$("btnAdmin").addEventListener("click", () => {
+  $("claveBox").style.display = "block";
+  $("claveError").textContent = "";
+  if (config && !config.clave_admin_hash) {
+    $("clavePregunta").innerHTML = "<b>Crea tu clave de administradora</b> (es la primera vez). Escríbela y no la compartas.";
+    $("claveBtn").textContent = "Crear clave";
+  } else {
+    $("clavePregunta").innerHTML = "<b>Clave de administradora</b>";
+    $("claveBtn").textContent = "Entrar";
+  }
+  $("claveInput").focus();
+});
+
+$("claveCancelar").addEventListener("click", () => { $("claveBox").style.display = "none"; });
+
+$("claveBtn").addEventListener("click", async () => {
+  const clave = $("claveInput").value.trim();
+  if (!clave) return;
+  try {
+    if (config && !config.clave_admin_hash) {
+      await llamarAdmin({ accion: "crear-clave", claveNueva: clave });
+    } else {
+      await llamarAdmin({ accion: "verificar" , clave});
+    }
+    claveAdmin = clave;
+    sessionStorage.setItem("claveAdmin", clave);
+    esAdmin = true;
+    $("claveBox").style.display = "none";
+    await cargar();
+  } catch (e) {
+    $("claveError").textContent = e.message;
+  }
+});
+
+$("salirAdmin").addEventListener("click", () => {
+  esAdmin = false; claveAdmin = ""; sessionStorage.removeItem("claveAdmin"); pintar();
+});
+
+$("guardarTasa").addEventListener("click", async () => {
+  try { await llamarAdmin({ accion: "tasa", tasaPersonalizada: Number($("tasaInput").value) }); await cargar(); }
+  catch (e) { $("adminError").textContent = e.message; }
+});
+
+$("actualizarBcv").addEventListener("click", async () => {
+  try {
+    const r = await fetch("/.netlify/functions/bcv", { method: "POST" });
+    if (!r.ok) throw new Error("No se pudo actualizar la BCV");
+    await cargar();
+  } catch (e) { $("adminError").textContent = e.message; }
+});
+
+$("agregarBtn").addEventListener("click", async () => {
+  try {
+    await llamarAdmin({ accion: "agregar", marca: $("nuevaMarca").value.trim(), modelo: $("nuevoModelo").value.trim(), precioDivisa: Number($("nuevoPrecio").value) });
+    $("nuevaMarca").value = $("nuevoModelo").value = $("nuevoPrecio").value = "";
+    await cargar();
+  } catch (e) { $("adminError").textContent = e.message; }
+});
+
+window.editarTel = async (id) => {
+  const t = telefonos.find(x => x.id === id);
+  const marca = prompt("Marca:", t.marca); if (marca === null) return;
+  const modelo = prompt("Modelo:", t.modelo); if (modelo === null) return;
+  const precio = prompt("Precio en divisa ($):", t.precio_divisa); if (precio === null) return;
+  try { await llamarAdmin({ accion: "editar", id, marca: marca.trim(), modelo: modelo.trim(), precioDivisa: Number(precio) }); await cargar(); }
+  catch (e) { alert(e.message); }
+};
+
+window.borrarTel = async (id) => {
+  const t = telefonos.find(x => x.id === id);
+  if (!confirm("¿Borrar " + t.marca + " " + t.modelo + "?")) return;
+  try { await llamarAdmin({ accion: "borrar", id }); await cargar(); }
+  catch (e) { alert(e.message); }
+};
+
+function textoWhatsApp() {
+  const tasaP = Number(config.tasa_personalizada), tasaB = Number(config.tasa_bcv);
+  const fecha = new Date().toLocaleDateString("es-VE", { day: "numeric", month: "long", year: "numeric" });
+  let txt = "📋 *LISTA DE PRECIOS — INCANTOS C.A.*\n";
+  txt += "Actualizada el " + fecha + "\n";
+  txt += "Tasa BCV: " + fmt(tasaB) + "\n";
+  txt += "━━━━━━━━━━━━━━\n";
+  let marca = null;
+  for (const t of ordenados(telefonos)) {
+    if (t.marca !== marca) {
+      marca = t.marca;
+      txt += "\n```" + marca + "```\n";
+    }
+    const bs = Number(t.precio_divisa) * tasaP;
+    txt += "\n▫️ *" + t.modelo + "*\n";
+    txt += "    Bs " + fmt(bs) + "   •   a BCV $" + fmt(bs / tasaB) + "\n";
+  }
+  txt += "\n📍 Incantos C.A. — Carrera 22 entre calle 25 y 26";
+  return txt;
+}
+
+$("btnWhats").addEventListener("click", () => {
+  window.open("https://wa.me/?text=" + encodeURIComponent(textoWhatsApp()), "_blank");
+});
+
+function generarPdf() {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF();
+  const tasaP = Number(config.tasa_personalizada), tasaB = Number(config.tasa_bcv);
+  const fecha = new Date().toLocaleDateString("es-VE", { day: "numeric", month: "long", year: "numeric" });
+  doc.setFontSize(16); doc.setFont("helvetica", "bold");
+  doc.text("Incantos C.A.", 14, 16);
+  doc.setFontSize(13); doc.text("Lista de precios actualizada", 14, 24);
+  doc.setFontSize(11); doc.setFont("helvetica", "normal");
+  doc.text("Actualizada el " + fecha, 14, 31);
+  doc.text("Tasa BCV: " + fmt(tasaB), 14, 37);
+  let y = 45, marca = null;
+  const cabecera = () => {
+    doc.setFont("helvetica", "bold"); doc.setFontSize(10);
+    doc.text("Teléfono", 14, y); doc.text("Divisa ($)", 118, y, { align: "right" });
+    doc.text("Bolívares (Bs)", 152, y, { align: "right" }); doc.text("A tasa BCV ($)", 196, y, { align: "right" });
+    y += 5; doc.setFont("helvetica", "normal");
+  };
+  cabecera();
+  for (const t of ordenados(telefonos)) {
+    if (y > 280) { doc.addPage(); y = 16; cabecera(); }
+    if (t.marca !== marca) {
+      marca = t.marca;
+      doc.setFillColor(200, 215, 245); doc.rect(14, y - 4, 182, 7, "F");
+      doc.setFont("helvetica", "bold"); doc.text(marca, 14, y + 1); doc.setFont("helvetica", "normal");
+      y += 8;
+    }
+    const bs = Number(t.precio_divisa) * tasaP;
+    doc.setFontSize(10);
+    doc.text((t.marca + " " + t.modelo).slice(0, 48), 14, y);
+    doc.text(fmt(Number(t.precio_divisa)), 118, y, { align: "right" });
+    doc.text(fmt(bs), 152, y, { align: "right" });
+    doc.text(fmt(bs / tasaB), 196, y, { align: "right" });
+    y += 6;
+  }
+  return doc;
+}
+
+$("btnPdf").addEventListener("click", () => {
+  // Descarga directa: en un navegador normal (Chrome) sí funciona,
+  // a diferencia de la ventana interna de la app, que la bloqueaba.
+  const doc = generarPdf();
+  const url = URL.createObjectURL(doc.output("blob"));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "lista-precios-incantos.pdf";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+});
+
+
+
+cargar();
+</script>
+</body>
+</html>
