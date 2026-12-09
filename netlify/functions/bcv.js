@@ -62,3 +62,5 @@ exports.handler = async () => {
 };
 
 // Horario: todos los días a las 22:34 UTC (18:34 hora de Venezuela)
+
+  exports.config = { schedule: "30 17,22 * * *" };
