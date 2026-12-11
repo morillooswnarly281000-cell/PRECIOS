@@ -1,3 +1,8 @@
 [build]
   publish = "."
   functions = "netlify/functions"
+
+# Actualizacion automatica de la tasa BCV.
+# 10:30, 17:30 y 22:30 UTC = 6:30 am, 1:30 pm y 6:30 pm en Venezuela.
+[functions."bcv-programado"]
+  schedule = "30 10,17,22 * * *"
